@@ -1,0 +1,8 @@
+// KIRO v0.1 — my first program
+let name = "Manjot"
+let x = 5 + 3 * 2
+print x
+print "Hello " + name
+print (10 - 4) / 2
+let y = x * 2
+print y

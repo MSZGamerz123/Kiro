@@ -1,0 +1,54 @@
+// KIRO v0.3 — functions, lists, input, len
+// Run: echo "Manjot" | python3 kiro.py v03.kiro
+
+// a function with a return value
+func add(a, b) {
+  return a + b
+}
+print add(2, 3)
+
+// functions are values — store one in a variable
+let f = add
+print f(10, 20)
+
+// recursion: factorial
+func factorial(n) {
+  if n <= 1 {
+    return 1
+  }
+  return n * factorial(n - 1)
+}
+print factorial(5)
+
+// return with no value
+func double(n) {
+  if n < 0 {
+    return
+  }
+  return n * 2
+}
+print double(4)
+print double(-1)
+
+// no return at all — a function that just does something
+func greet(name) {
+  print "Hi " + name
+}
+let result = greet("Manjot")
+print result
+
+// lists: literal, indexing, index assignment
+let xs = [10, 20, 30]
+print xs[0]
+xs[1] = 99
+print xs[1]
+print len(xs)
+
+// an empty list
+let empty = []
+print len(empty)
+
+// input and len on text
+let name = input("What is your name? ")
+print "Hello " + name
+print len(name)

@@ -1,0 +1,24 @@
+// KIRO v0.2 — logic: if / else, while, comparisons
+let score = 85
+if score >= 90 {
+  print "A grade"
+} else if score >= 60 {
+  print "pass"
+} else {
+  print "fail"
+}
+
+let name = "Manjot"
+if name == "Manjot" {
+  print "Hello Manjot"
+}
+
+// count up with while, and add 1 + 2 + 3 + 4 + 5
+let n = 1
+let total = 0
+while n <= 5 {
+  let total = total + n
+  let n = n + 1
+}
+print total
+print n > 5
