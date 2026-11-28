@@ -1,10 +1,6 @@
 # KIRO v0.3 — your own programming language, working
 
-Built 2026-11-17, v0.3 added 2026-11-28. KIRO runs in Python — no install,
-no key, no compiler yet. It is an **interpreter**: it reads your `.kiro`
-file, turns it into tokens (lexer), checks the grammar and builds a tree
-(parser), then walks the tree and runs it (interpreter). Exactly the
-pipeline from the explanation.
+Built 2026-11-17, v0.3 added 2026-11-28, compiler v0.1 added 2026-11-28. KIRO runs two ways: the **interpreter** (Python) reads your `.kiro` file, turns it into tokens (lexer), checks the grammar and builds a tree (parser), then walks the tree and runs it. Or the **compiler** turns the same tree into C, and gcc turns that C into a native binary that runs with no Python at all. Same language, same output — see the Compiler section below.
 
 ## Run it
 
@@ -91,12 +87,82 @@ Hello Manjot
 true
 ```
 
+## Compiler — KIRO to native (v0.1, 2026-11-28)
+
+The compiler reuses the same lexer and parser as the interpreter, but
+instead of walking the tree it writes C code, then runs gcc to build a
+native binary. That binary runs with **no Python** — try it:
+
+```bash
+cd ~/workspace/kiro
+python3 compiler.py hello.kiro -o hello
+./hello
+```
+
+```
+11
+Hello Manjot
+3
+22
+```
+
+The C it makes is kept next to the binary (`hello.c`) so you can read it.
+One KIRO function, and the C it becomes:
+
+```kiro
+func add(a, b) {
+  return a + b
+}
+print add(2, 3)
+```
+
+```c
+KVal kiro_add(KVal *args, int argc) {
+    if (argc != 2) k_error("'add' needs 2 value(s) but got %d", argc);
+    KVal kv_a = args[0];
+    KVal kv_b = args[1];
+    return k_add(kv_a, kv_b);
+}
+/* in main: */
+kv_add = k_func(kiro_add, "add");
+k_print(k_call(kv_add, (KVal[]){k_num(2), k_num(3)}, 2));
+```
+
+**How it works, in one paragraph:** KIRO has no fixed types, so every
+value becomes a `KVal` — a small tagged box (number / text / true-false /
+list / function / nothing). Numbers are C doubles, text is `char *`, lists
+are a small dynamic-array struct, and every KIRO function becomes a C
+function called through a pointer, so recursion and functions-as-values
+both work. The compiler hoists each function's `let` names to the top of
+its C function (KIRO blocks share one scope, C blocks don't), and
+evaluates function arguments left-to-right into temps so `input()` prompts
+come in the right order.
+
+**Supported:** everything in v0.3 — `let`/`print`, numbers, strings,
+`+ - * /` (text `+` joins), comparisons, `if`/`else if`/`else`, `while`
+(same 100,000-iteration guard), `func`/`return` with recursion (same
+1000-call guard), lists, `input`, `len`, functions as values.
+
+**Verified 2026-11-28:** `hello.kiro`, `logic.kiro` and `v03.kiro`
+compile and their binaries print byte-identical output to the
+interpreter; `factorial(10)` is 3628800 in both. Errors stay friendly:
+out-of-range index, wrong argument count, divide by zero, endless
+recursion and unknown variables all print `Error: ...` and stop — no
+traceback, no crash.
+
 ## What it cannot do yet
 
-- **A compiler** — KIRO still runs through the Python interpreter. That is
-  the next big step: a compiler turns KIRO into machine code so a KIRO
-  program can run on its own, with no Python at all. That is what the OS
-  needs, because a computer has no Python when it boots.
+- **Nested functions** — a `func` defined inside another `func` is
+  rejected with a plain error (real closures need more machinery).
+  Define it at the top level instead.
+- **Bare `true`/`false`** — like the interpreter, there are no boolean
+  literals; `true`/`false` only come from comparisons (`1 < 2`).
+- **Reading a global before `let`-ing the same name in a function**
+  reads `nothing` in the compiled program, where the interpreter reads
+  the global. (Rare; don't write code that way.)
+- **No OS/kernel yet** — the compiler makes normal Linux binaries. The
+  next step is the MxnOS kernel, which needs a freestanding target
+  (no operating system underneath) instead of gcc's usual one.
 
 ## What changed in each file (v0.3)
 
@@ -125,6 +191,7 @@ true
 - `lexer.py` — breaks text into tokens
 - `parser.py` — checks grammar, builds the AST
 - `interpreter.py` — walks the AST and runs it
+- `compiler.py` — turns the AST into C, runs gcc, builds a native binary (v0.1)
 - `kiro.py` — runs a `.kiro` file, or opens the REPL with no file
 - `hello.kiro` — the first test program (v0.1, still prints 11, Hello Manjot, 3, 22)
 - `logic.kiro` — the v0.2 test program
@@ -160,5 +227,4 @@ print boom(0)
 ```
 → `Error: too many nested function calls (limit 1000) — is a function calling itself forever?`
 
-Next step when you're ready: a KIRO compiler — KIRO into machine code, so
-KIRO programs run with no Python. That is the step the OS needs.
+Next step: the MxnOS kernel — a freestanding KIRO program that boots in QEMU and prints "Hello, MxnOS" with no operating system underneath. The compiler is the bridge: it turns KIRO into machine code, and the kernel is machine code that runs on bare hardware.
