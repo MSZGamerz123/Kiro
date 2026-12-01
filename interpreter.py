@@ -14,6 +14,12 @@ from parser import parse, ParserError
 from lexer import LexerError
 
 
+# M4b: the interpreter's scratch RAM for peek/poke — 64 KB of bytes,
+# the same size as the compiled host build's scratch RAM. The kernel
+# has no scratch RAM: there, peek/poke touch real memory instead.
+_MEM = bytearray(65536)
+
+
 class KiroError(Exception):
     pass
 
@@ -204,7 +210,7 @@ class Interpreter:
                     fn = self.env.get(name)
                 except KiroError:
                     # not a variable you defined — maybe a builtin?
-                    if name in ("input", "len"):
+                    if name in ("input", "len", "peek", "poke", "int"):
                         return self.call_builtin(name, args)
                     raise
             else:
@@ -260,7 +266,44 @@ class Interpreter:
             raise KiroError(
                 f"len only works on a list or text — that value is {_kind_name(value)}"
             )
+        if name == "peek":
+            # M4b: one byte from the scratch RAM, by address.
+            if len(args) != 1:
+                raise KiroError("peek needs exactly 1 thing in brackets (an address)")
+            addr = self._checked_address(args[0], "peek")
+            return _MEM[addr & 0xFFFF]
+        if name == "poke":
+            # M4b: write one byte into the scratch RAM.
+            if len(args) != 2:
+                raise KiroError(
+                    "poke needs exactly 2 things in brackets (an address and a byte)"
+                )
+            addr = self._checked_address(args[0], "poke")
+            value = args[1]
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise KiroError("poke needs a number for the byte to write")
+            _MEM[addr & 0xFFFF] = int(value) & 0xFF
+            return None
+        if name == "int":
+            # M4b: drop the fraction — int(3.7) is 3, int(-3.7) is -3.
+            if len(args) != 1:
+                raise KiroError("int needs exactly 1 thing in brackets")
+            value = args[0]
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise KiroError(f"int only works on a number — that value is {_kind_name(value)}")
+            return int(value)
         raise KiroError(f"unknown builtin '{name}'")
+
+    @staticmethod
+    def _checked_address(value, name):
+        """A peek/poke address: a whole number >= 0, or a friendly error."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise KiroError(f"{name} needs a number for the address")
+        if isinstance(value, float) and not value.is_integer():
+            raise KiroError(f"{name} address must be a whole number")
+        if value < 0:
+            raise KiroError(f"{name} address must be >= 0")
+        return int(value)
 
     def _checked_index(self, lst, index):
         """Check a list index and return it as an int, or raise a friendly error."""

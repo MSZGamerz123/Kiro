@@ -1,4 +1,4 @@
-# MxnOS — milestones M1–M3: "Hello, MxnOS" + keyboard input + shell
+# MxnOS — milestones M1–M4: "Hello, MxnOS" + keyboard + shell + real allocator
 
 MxnOS is an operating system written in KIRO, Manjot's own programming
 language. M1 is the first proof that it works: the kernel boots in
@@ -6,6 +6,8 @@ QEMU and prints `Hello, MxnOS` on the virtual screen. M2 adds a real
 keyboard: what you type appears on screen, and KIRO's `input()` reads
 it for real. M3 adds a shell: the kernel understands commands
 (`help`, `about`, `clear`, `exit`) instead of just echoing lines.
+M4 gives the kernel a real memory allocator: `free()` really frees,
+and the memory comes back.
 
 ## Files
 
@@ -15,11 +17,15 @@ it for real. M3 adds a shell: the kernel understands commands
 | `boot.s` | ~40 lines of assembly: Multiboot header, stack setup, calls `main`. |
 | `linker.ld` | Puts the kernel at 1 MB, Multiboot header first. |
 | `grub.cfg` | GRUB menu: one entry, loads the kernel. |
-| `krt.c` / `krt.h` | The freestanding runtime (see below). M2: PS/2 keyboard driver + real `fgets()`. |
+| `krt.c` / `krt.h` | The freestanding runtime (see below). M2: PS/2 keyboard driver + real `fgets()`. M4: first-fit free-list allocator — `free()` really frees, blocks split and coalesce; `krt_memtest()` proves it at boot; `krt_mem_free()` / `krt_mem_used()` / `krt_mem_dump()` report on the heap. |
 | `stdio.h`, `stdlib.h`, `string.h`, `math.h` | Shim headers — ours, not the computer's. |
 | `build.sh` | Builds everything and boots it in QEMU. |
 | `test_m2.py` | The M2 keyboard proof (retired: M3 replaced the echo loop with the shell, so its checks no longer apply). |
 | `test_m3.py` | The M3 shell proof: boots the ISO and types real commands through the QEMU monitor. |
+| `test_m4.py` | The M4 allocator proof: host test of the real `krt.c` + QEMU boot checking the kernel's own self-test lines and the shell on top of it. |
+| `test_m4_host.c` | Host harness for M4: runs `krt_memtest()` plus a 600-cycle random alloc/free stress loop. |
+| `m4b-test.kiro` | The M4b proof program: hex literals, `int()`, `peek`/`poke` — runs in the interpreter, compiled on the host, and as a QEMU kernel. |
+| `test_m4b.py` | The M4b proof: interpreter + compiled + QEMU, restores the shell kernel, then runs the M3/M4 regression. |
 | `linux-boot-design.md` | DESIGN ONLY: how a bootloader stage in KIRO could one day load a real Linux kernel (bzImage) and hand control to it. Nothing in it is built yet. |
 | `mxnos.iso` | The bootable image (built, not source). |
 | `shot.png` | Screenshot of the boot from the latest `./build.sh` run. |
@@ -67,10 +73,14 @@ The smallest honest fix is a **freestanding runtime** (`krt.c`):
     character there makes it appear on screen), and also to serial
     port COM1 (`0x3F8`, port I/O) so the boot can be checked from a
     log file too.
-  - `malloc` / `calloc` / `realloc` — a **bump allocator**: one fixed
-    256 KB heap, handed out slice by slice. `free()` does nothing;
-    memory is never given back. That is fine for M1 (two short
-    prints); M4 builds a real allocator.
+  - `malloc` / `calloc` / `realloc` — since M4, a first-fit
+    free-list allocator (256 KB heap, 16-byte block headers):
+    `free()` really frees, blocks split and coalesce, and a magic
+    number catches double frees and wild pointers. Before M4 this
+    was a bump allocator and `free()` did nothing. The heap is
+    still fixed at 256 KB, and running out still halts.
+  - `krt_peek` / `krt_poke` (M4b) — one raw byte at an exact
+    address, for KIRO's `peek()` / `poke()` builtins.
   - `strlen`, `strcpy`, `strcat`, `strcmp`, `memcpy`, `memset`,
     `strdup` — small hand-written versions.
   - `trunc`, `fabs`, `strtod` — small hand-written versions.
@@ -284,20 +294,42 @@ the M3 program's host output is byte-identical to the
 interpreter's, and `v03.kiro` still produces the same
 results compiled as interpreted.
 
+## M4: a real allocator — free() really frees (verified 2 Dec 2026)
+
+M4 replaced the bump allocator with a first-fit free-list allocator
+in `krt.c`: `free()` really frees, blocks split and coalesce, and a
+magic number in each block header catches double frees and wild
+pointers. The kernel proves its own heap on every boot
+(`boot.s` calls `krt_memtest()` before `main()`): 9/9 checks pass
+on host and in QEMU, plus a 600-cycle stress loop. Verified:
+`./build.sh`, `./test_m3.py` and `./test_m4.py` all exit 0.
+Limits, honestly: the heap is still one fixed 256 KB and running
+out still halts the kernel; there is no byte-buffer type or `mem`
+command yet. Full detail lives in Manjot's private build doc, not
+here.
+
+## M4b: low-level builtins — hex, int(), peek/poke (verified 2 Dec 2026)
+
+M4b gave KIRO the smallest low-level tools it needs to inspect
+real memory: hex literals (`0xFF`), `int()` (drop the fraction),
+`peek(addr)` (one byte as a number) and `poke(addr, byte)`.
+In the kernel they touch real memory through `krt.c`; on the host
+and in the interpreter they use a 64 KB scratch RAM, so the same
+program runs safely everywhere. Verified: `m4b-test.kiro` runs in
+the interpreter, as a compiled host binary, and as a QEMU kernel
+— where it reads the kernel's own Multiboot magic bytes
+(`02 B0 AD 1B`) at `0x100000`. Proof: `./test_m4b.py` exit 0.
+Full detail lives in Manjot's private build doc, not here.
+
 ## What is NOT done yet
 
-- M4: real memory management (malloc/free — the bump
-  allocator's `free()` does nothing today).
-- M5: filesystem, multitasking.
-- The Linux-boot bootloader stage: **designed, not built.**
-  See `linux-boot-design.md` — it is a bootloader stage
-  (KIRO drives it, a C shim does the byte-level work) that
-  would load a real Linux bzImage GRUB hands us as a
-  Multiboot module and jump to it via the 32-bit boot
-  protocol. It needs M4 first, then Multiboot-info parsing
-  (M5), header validation (M6) and only then the hand-off
-  (M7). No Linux kernel has been loaded by MxnOS, and no
-  bzImage exists in this workspace yet.
+- M5: Multiboot-info parsing — pass EBX into the kernel, list
+  modules and the memory map (`modules`, `memmap` shell commands).
+- M6/M7: bzImage header validation, then the actual Linux
+  hand-off. The Linux-boot bootloader stage is **designed, not
+  built.** See `linux-boot-design.md`. No Linux kernel has been
+  loaded by MxnOS, and no bzImage exists in this workspace yet.
+- Filesystem, multitasking: still not started.
 
 ## Interview one-liner
 
@@ -308,6 +340,9 @@ screen, port 0x60 for the keyboard — and runs a shell on top. For the
 kernel I wrote a small freestanding runtime that gives the compiled
 KIRO code its printf and malloc on bare metal, with no operating
 system underneath. The shell understands help, about, clear and
-exit. Next I am designing a bootloader stage so the same kernel can
-one day load a real Linux kernel and hand control to it — that is a
-design document so far, not built code."
+exit. M4 replaced the bump allocator with a real one — a first-fit
+free list, so free() really frees and neighbouring free blocks
+merge back together, and the kernel proves its own heap with a
+self-test on every boot. Next I am designing a bootloader stage so
+the same kernel can one day load a real Linux kernel and hand
+control to it — that is a design document so far, not built code."

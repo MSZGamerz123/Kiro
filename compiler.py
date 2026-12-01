@@ -366,6 +366,41 @@ static KVal k_input(KVal prompt) {
     return k_str(buf);
 }
 
+/* ---------- low-level memory (M4b) ---------- */
+/* peek/poke touch raw bytes. In the kernel (freestanding) they are
+   real memory, through krt.c. On the host they use a 64 KB scratch
+   RAM, so the same program runs safely on a normal computer.
+   __STDC_HOSTED__ is 0 under -ffreestanding and 1 otherwise. */
+#if __STDC_HOSTED__ == 0
+unsigned char krt_peek(unsigned int addr);
+void krt_poke(unsigned int addr, unsigned char v);
+#else
+static unsigned char k_host_mem[65536];
+static unsigned char krt_peek(unsigned int addr) { return k_host_mem[addr & 0xFFFF]; }
+static void krt_poke(unsigned int addr, unsigned char v) { k_host_mem[addr & 0xFFFF] = v; }
+#endif
+
+static KVal k_peek(KVal v) {
+    if (v.tag != K_NUM) k_error("peek needs a number for the address");
+    if (v.num != trunc(v.num) || v.num < 0)
+        k_error("peek address must be a whole number >= 0");
+    return k_num((double)krt_peek((unsigned int)v.num));
+}
+
+static KVal k_poke(KVal a, KVal v) {
+    if (a.tag != K_NUM || v.tag != K_NUM)
+        k_error("poke needs two numbers: an address and a byte");
+    if (a.num != trunc(a.num) || a.num < 0)
+        k_error("poke address must be a whole number >= 0");
+    krt_poke((unsigned int)a.num, (unsigned char)((int)v.num & 0xFF));
+    return k_nothing();
+}
+
+static KVal k_int(KVal v) {
+    if (v.tag != K_NUM) k_error("int only works on a number");
+    return k_num(trunc(v.num));
+}
+
 /* ---------- calling a function value ---------- */
 static int k_depth = 0;
 
@@ -679,20 +714,28 @@ class Compiler:
         if kind == "call":
             _, callee, arg_nodes = node
             # Builtins, unless the user defined a variable with that name.
-            if (
-                callee[0] == "var"
-                and callee[1] in ("input", "len")
-                and callee[1] not in self.declared
-            ):
-                if len(arg_nodes) != 1:
+            # input/len take 1 arg; peek/int take 1; poke takes 2.
+            if callee[0] == "var" and callee[1] in (
+                "input", "len", "peek", "poke", "int",
+            ) and callee[1] not in self.declared:
+                want = 2 if callee[1] == "poke" else 1
+                if len(arg_nodes) != want:
                     raise CompilerError(
-                        "%s: %s needs exactly 1 thing in brackets"
-                        % (self.source_name, callee[1])
+                        "%s: %s needs exactly %d thing(s) in brackets"
+                        % (self.source_name, callee[1], want)
                     )
-                pre, arg = self._gen_expr(arg_nodes[0])
-                pre, a = self._operand(pre, arg)
-                fn = "k_input" if callee[1] == "input" else "k_len"
-                return pre, "%s(%s)" % (fn, a)
+                fn = {
+                    "input": "k_input", "len": "k_len", "peek": "k_peek",
+                    "poke": "k_poke", "int": "k_int",
+                }[callee[1]]
+                pre_all = []
+                arg_exprs = []
+                for a in arg_nodes:
+                    pre_a, e_a = self._gen_expr(a)
+                    pre_a, o = self._operand(pre_a, e_a)
+                    pre_all += pre_a
+                    arg_exprs.append(o)
+                return pre_all, "%s(%s)" % (fn, ", ".join(arg_exprs))
             pre_c, e_c = self._gen_expr(callee)
             pre_c, c = self._operand(pre_c, e_c)
             pre_all = list(pre_c)

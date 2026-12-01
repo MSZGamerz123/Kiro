@@ -38,6 +38,18 @@ def tokenize(source):
             # // comment — skip to end of line
             while i < n and source[i] != "\n":
                 i += 1
+        elif ch == "0" and i + 1 < n and source[i + 1] == "x":
+            # M4b: hex literal — 0xFF is 255, 0xB8000 is 753664.
+            # An exact integer, for addresses and bit patterns.
+            # (Only lowercase 0x; 0X is not a literal.)
+            start = i
+            i += 2
+            hstart = i
+            while i < n and source[i] in "0123456789abcdefABCDEF":
+                i += 1
+            if i == hstart:
+                raise LexerError(f"Line {line}: '0x' needs hex digits after it")
+            tokens.append(Token("NUMBER", int(source[start:i], 16), line))
         elif ch.isdigit():
             start = i
             while i < n and (source[i].isdigit() or source[i] == "."):
