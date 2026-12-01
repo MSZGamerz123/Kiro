@@ -401,6 +401,34 @@ static KVal k_int(KVal v) {
     return k_num(trunc(v.num));
 }
 
+/* ---------- Multiboot info (M5) ---------- */
+/* The `modules` and `memmap` shell commands. In the kernel they call
+   the parsers in krt.c (real GRUB data). On the host there is no
+   GRUB, so they honestly say so — the same words the interpreter
+   prints, so host and interpreter agree. */
+#if __STDC_HOSTED__ == 0
+void krt_modules_print(void);
+void krt_memmap_print(void);
+#endif
+
+static KVal k_modules(void) {
+#if __STDC_HOSTED__ == 0
+    krt_modules_print();
+#else
+    printf("modules: no Multiboot info on host\n");
+#endif
+    return k_nothing();
+}
+
+static KVal k_memmap(void) {
+#if __STDC_HOSTED__ == 0
+    krt_memmap_print();
+#else
+    printf("memmap: no Multiboot info on host\n");
+#endif
+    return k_nothing();
+}
+
 /* ---------- calling a function value ---------- */
 static int k_depth = 0;
 
@@ -714,11 +742,14 @@ class Compiler:
         if kind == "call":
             _, callee, arg_nodes = node
             # Builtins, unless the user defined a variable with that name.
-            # input/len take 1 arg; peek/int take 1; poke takes 2.
+            # input/len take 1 arg; peek/int take 1; poke takes 2;
+            # modules/memmap take 0.
             if callee[0] == "var" and callee[1] in (
                 "input", "len", "peek", "poke", "int",
+                "modules", "memmap",
             ) and callee[1] not in self.declared:
-                want = 2 if callee[1] == "poke" else 1
+                want = 2 if callee[1] == "poke" else (
+                    0 if callee[1] in ("modules", "memmap") else 1)
                 if len(arg_nodes) != want:
                     raise CompilerError(
                         "%s: %s needs exactly %d thing(s) in brackets"
@@ -727,6 +758,7 @@ class Compiler:
                 fn = {
                     "input": "k_input", "len": "k_len", "peek": "k_peek",
                     "poke": "k_poke", "int": "k_int",
+                    "modules": "k_modules", "memmap": "k_memmap",
                 }[callee[1]]
                 pre_all = []
                 arg_exprs = []

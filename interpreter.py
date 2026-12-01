@@ -210,7 +210,8 @@ class Interpreter:
                     fn = self.env.get(name)
                 except KiroError:
                     # not a variable you defined — maybe a builtin?
-                    if name in ("input", "len", "peek", "poke", "int"):
+                    if name in ("input", "len", "peek", "poke", "int",
+                                "modules", "memmap"):
                         return self.call_builtin(name, args)
                     raise
             else:
@@ -292,6 +293,20 @@ class Interpreter:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise KiroError(f"int only works on a number — that value is {_kind_name(value)}")
             return int(value)
+        if name == "modules":
+            # M5: the shell command. On the host there is no GRUB and
+            # no Multiboot info, so this honestly says so; in the
+            # kernel it lists what GRUB loaded (krt_modules_print).
+            if len(args) != 0:
+                raise KiroError("modules takes no things in brackets")
+            print("modules: no Multiboot info on host")
+            return None
+        if name == "memmap":
+            # M5: same story — the host has no memory map from GRUB.
+            if len(args) != 0:
+                raise KiroError("memmap takes no things in brackets")
+            print("memmap: no Multiboot info on host")
+            return None
         raise KiroError(f"unknown builtin '{name}'")
 
     @staticmethod
