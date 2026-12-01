@@ -409,6 +409,7 @@ static KVal k_int(KVal v) {
 #if __STDC_HOSTED__ == 0
 void krt_modules_print(void);
 void krt_memmap_print(void);
+void krt_bootinfo_print(void);
 #endif
 
 static KVal k_modules(void) {
@@ -425,6 +426,21 @@ static KVal k_memmap(void) {
     krt_memmap_print();
 #else
     printf("memmap: no Multiboot info on host\n");
+#endif
+    return k_nothing();
+}
+
+/* ---------- bzImage header (M6) ---------- */
+/* The `bootinfo` shell command. In the kernel it finds the bzImage
+   module GRUB loaded and runs the setup-header parser in
+   bootload.c (real header fields). On the host there is no GRUB
+   and no module, so it honestly says so — the same words the
+   interpreter prints, so host and interpreter agree. */
+static KVal k_bootinfo(void) {
+#if __STDC_HOSTED__ == 0
+    krt_bootinfo_print();
+#else
+    printf("bootinfo: no Multiboot info on host\n");
 #endif
     return k_nothing();
 }
@@ -743,13 +759,13 @@ class Compiler:
             _, callee, arg_nodes = node
             # Builtins, unless the user defined a variable with that name.
             # input/len take 1 arg; peek/int take 1; poke takes 2;
-            # modules/memmap take 0.
+            # modules/memmap/bootinfo take 0.
             if callee[0] == "var" and callee[1] in (
                 "input", "len", "peek", "poke", "int",
-                "modules", "memmap",
+                "modules", "memmap", "bootinfo",
             ) and callee[1] not in self.declared:
                 want = 2 if callee[1] == "poke" else (
-                    0 if callee[1] in ("modules", "memmap") else 1)
+                    0 if callee[1] in ("modules", "memmap", "bootinfo") else 1)
                 if len(arg_nodes) != want:
                     raise CompilerError(
                         "%s: %s needs exactly %d thing(s) in brackets"
@@ -759,6 +775,7 @@ class Compiler:
                     "input": "k_input", "len": "k_len", "peek": "k_peek",
                     "poke": "k_poke", "int": "k_int",
                     "modules": "k_modules", "memmap": "k_memmap",
+                    "bootinfo": "k_bootinfo",
                 }[callee[1]]
                 pre_all = []
                 arg_exprs = []

@@ -211,7 +211,7 @@ class Interpreter:
                 except KiroError:
                     # not a variable you defined — maybe a builtin?
                     if name in ("input", "len", "peek", "poke", "int",
-                                "modules", "memmap"):
+                                "modules", "memmap", "bootinfo"):
                         return self.call_builtin(name, args)
                     raise
             else:
@@ -306,6 +306,14 @@ class Interpreter:
             if len(args) != 0:
                 raise KiroError("memmap takes no things in brackets")
             print("memmap: no Multiboot info on host")
+            return None
+        if name == "bootinfo":
+            # M6: same story — the host has no GRUB and no bzImage
+            # module, so there is no setup header to parse. In the
+            # kernel this runs the parser in bootload.c (krt_bootinfo_print).
+            if len(args) != 0:
+                raise KiroError("bootinfo takes no things in brackets")
+            print("bootinfo: no Multiboot info on host")
             return None
         raise KiroError(f"unknown builtin '{name}'")
 
