@@ -211,7 +211,7 @@ class Interpreter:
                 except KiroError:
                     # not a variable you defined — maybe a builtin?
                     if name in ("input", "len", "peek", "poke", "int",
-                                "modules", "memmap", "bootinfo"):
+                                "modules", "memmap", "bootinfo", "bootlinux"):
                         return self.call_builtin(name, args)
                     raise
             else:
@@ -314,6 +314,14 @@ class Interpreter:
             if len(args) != 0:
                 raise KiroError("bootinfo takes no things in brackets")
             print("bootinfo: no Multiboot info on host")
+            return None
+        if name == "bootlinux":
+            # M7: same story — the host has no GRUB and no bzImage
+            # module, so there is nothing to boot. In the kernel
+            # this runs the hand-off in bootload.c (krt_bootlinux).
+            if len(args) != 0:
+                raise KiroError("bootlinux takes no things in brackets")
+            print("boot linux: no Multiboot info on host")
             return None
         raise KiroError(f"unknown builtin '{name}'")
 
